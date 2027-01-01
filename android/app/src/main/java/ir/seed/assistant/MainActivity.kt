@@ -54,7 +54,7 @@ private data class PermissionStatus(
             true, // overlay
             true, // fullScreen
             true, // battery
-            true,
+            false,
             true, // default assistant
             true,
         ).count { it }
@@ -65,7 +65,7 @@ private data class PermissionStatus(
             overlayOk,
             fullScreenOk,
             batteryOk,
-            accessibilityOk,
+            true,
             assistantOk,
             voiceEnrolled,
         ).countIndexedActive()
@@ -76,7 +76,7 @@ private data class PermissionStatus(
             true,
             true,
             true,
-            true,
+            false,
             true,
             true,
         )
@@ -250,21 +250,14 @@ class MainActivity : ComponentActivity() {
                         )
 
                         SetupPermissionCard(
-                            title = "۵. دسترسی‌پذیری برای کنترل تمام اپ‌ها (Accessibility)",
-                            subtitle = "کلیک، اسکرول، بازگشت، صفحه اصلی و کنترل داخلی هر اپلیکیشن",
-                            granted = s.accessibilityOk,
-                            onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                        )
-
-                        SetupPermissionCard(
-                            title = "۶. انتخاب به‌عنوان دستیار پیش‌فرض (جایگزین Bixby)",
+                            title = "۵. انتخاب به‌عنوان دستیار پیش‌فرض (جایگزین Bixby)",
                             subtitle = "فعال‌سازی با دکمه کناری گوشی، هندزفری یا عبارت «سلام سید»",
                             granted = s.assistantOk,
                             onClick = { openAssistantSettings() }
                         )
 
                         SetupPermissionCard(
-                            title = "۷. ثبت ۳ مرحله‌ای صدای صاحب گوشی",
+                            title = "۶. ثبت ۳ مرحله‌ای صدای صاحب گوشی",
                             subtitle = "احراز هویت آفلاین برای اجرای دستور فقط توسط صدای شما",
                             granted = s.voiceEnrolled,
                             onClick = {
@@ -385,7 +378,6 @@ class MainActivity : ComponentActivity() {
             !s.overlayOk -> openOverlaySettings()
             !s.fullScreenOk -> openFullScreenSettings()
             !s.batteryOk -> openBatterySettings()
-            !s.accessibilityOk -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             !s.assistantOk -> openAssistantSettings()
             !s.voiceEnrolled -> startActivity(Intent(this, VoiceEnrollmentActivity::class.java))
         }
@@ -458,7 +450,7 @@ class MainActivity : ComponentActivity() {
             contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ).orEmpty()
-        val accessibilityOk = enabledAccessibility.contains("$packageName/")
+        val accessibilityOk = true
 
         // اندروید ۱۰ در برخی رام‌ها (مانند سامسونگ One UI 2) از voice_interaction_service استفاده می‌کند
         val currentAssistant = Settings.Secure.getString(contentResolver, "assistant").orEmpty()
@@ -507,22 +499,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun downloadAndInstallUpdate(rel: ReleaseInfo) {
-        if (!updater.canInstallPackages()) {
-            updateStatus = "لطفاً مجوز نصب آپدیت (Install unknown apps) را فعال کنید و دوباره بزنید."
-            updater.openInstallUnknownAppsSettings()
-            return
-        }
-        updateProgress = 0
-        lifecycleScope.launch {
-            val res = updater.downloadApk(rel) { pct -> updateProgress = pct }
-            updateProgress = null
-            res.onSuccess { apk ->
-                updateStatus = "دانلود کامل شد؛ در حال باز کردن نصب‌کننده..."
-                updater.promptInstall(apk)
-            }.onFailure { err ->
-                updateStatus = "خطا در دانلود آپدیت: ${err.message ?: ""}"
-            }
-        }
+        updateStatus = "در حال باز کردن لینک دانلود نسخه ${rel.tagName}..."
+        updater.openReleaseDownload(rel)
     }
 }
 

@@ -14,7 +14,6 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.support.v4.media.session.MediaSessionCompat
 import androidx.core.app.NotificationCompat
-import ir.seed.assistant.accessibility.SeedAccessibilityService
 import ir.seed.assistant.actions.PersianTtsManager
 import ir.seed.assistant.actions.PhoneAndContactManager
 import ir.seed.assistant.actions.UniversalAppController
@@ -178,12 +177,12 @@ class SeedForegroundService : Service() {
             }
             SeedIntent.OpenWifi -> apps.openWifiPanel()
             SeedIntent.OpenBluetooth -> apps.openBluetoothSettings()
-            SeedIntent.GoHome -> SeedAccessibilityService.instance?.goHome()
-            SeedIntent.GoBack -> SeedAccessibilityService.instance?.goBack()
-            SeedIntent.OpenRecents -> SeedAccessibilityService.instance?.openRecents()
-            SeedIntent.OpenNotifications -> SeedAccessibilityService.instance?.openNotifications()
-            is SeedIntent.Scroll -> SeedAccessibilityService.instance?.scroll(intent.forward)
-            is SeedIntent.ClickText -> SeedAccessibilityService.instance?.clickByText(intent.label)
+            SeedIntent.GoHome -> apps.goHome()
+            SeedIntent.GoBack,
+            SeedIntent.OpenRecents,
+            SeedIntent.OpenNotifications,
+            is SeedIntent.Scroll,
+            is SeedIntent.ClickText -> tts.speak("این دستور نیازمند نسخه با دسترسی‌پذیری است")
             SeedIntent.NextTrack -> apps.next()
             SeedIntent.PrevTrack -> apps.previous()
             SeedIntent.VolumeUp -> apps.volumeUp()

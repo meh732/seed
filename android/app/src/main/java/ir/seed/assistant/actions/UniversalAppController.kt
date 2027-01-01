@@ -125,6 +125,14 @@ class UniversalAppController(private val context: Context) {
         context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    fun goHome() {
+        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(homeIntent) }
+    }
+
     fun shareMessageToApp(appName: String, message: String): Boolean {
         val targetPkg = findAppPackage(appName)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {

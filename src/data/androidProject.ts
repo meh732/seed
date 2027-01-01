@@ -9,7 +9,7 @@ export const DEFAULT_BUILD_CONFIG: AndroidBuildConfig = {
   abiMode: "both",
   buildType: "release",
   includeVoiceEnrollment: true,
-  includeAccessibilityControl: true,
+  includeAccessibilityControl: false,
   enableAutoUpdate: true,
   githubRepo: "meh732/seed",
 };
@@ -677,9 +677,8 @@ dependencies {
 
     ${
       enableAutoUpdate
-        ? `<!-- پردازش ویس، پاسخ فارسی و کنترل اپ‌ها کاملاً آفلاین است؛ این مجوز صرفاً برای بررسی و دانلود آپدیت از GitHub (${githubRepo}) استفاده می‌شود -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />`
+        ? `<!-- پردازش ویس، پاسخ فارسی و کنترل اپ‌ها کاملاً آفلاین است؛ این مجوز صرفاً برای بررسی نسخه جدید از GitHub (${githubRepo}) استفاده می‌شود -->
+    <uses-permission android:name="android.permission.INTERNET" />`
         : `<!-- عمداً مجوز INTERNET اضافه نشده است تا اپلیکیشن کاملاً آفلاین و امن بماند -->`
     }
 
@@ -823,22 +822,7 @@ ${
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
-        </receiver>${
-          enableAutoUpdate
-            ? `
-
-        <!-- اشتراک‌گذاری امن فایل APK دانلودشده برای نصب آپدیت از گیت‌هاب -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="\${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>`
-            : ""
-        }
+        </receiver>
     </application>
 </manifest>
 `,
@@ -846,39 +830,20 @@ ${
     ...(enableAutoUpdate
       ? [
           {
-            path: `${prefix}app/src/main/res/xml/file_paths.xml`,
-            name: "file_paths.xml",
-            language: "xml" as const,
-            category: "config" as const,
-            description: "مسیر امن FileProvider برای نصب خودکار APK آپدیت‌شده",
-            content: `<?xml version="1.0" encoding="utf-8"?>
-<paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-files-path name="updates" path="Download/" />
-    <cache-path name="cache_updates" path="updates/" />
-</paths>
-`,
-          },
-          {
             path: `${prefix}app/src/main/java/${pkgPath}/update/GitHubAutoUpdater.kt`,
             name: "GitHubAutoUpdater.kt",
             language: "kotlin" as const,
             category: "service" as const,
-            description: `بررسی و نصب خودکار نسخه جدید از Releases مخزن ${githubRepo}`,
+            description: `بررسی خودکار نسخه جدید از Releases مخزن ${githubRepo} بدون نیاز به مجوز نصب پکیج`,
             content: `package ${pkg}.update
 
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.provider.Settings
-import androidx.core.content.FileProvider
 import ${pkg}.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -886,13 +851,14 @@ data class ReleaseInfo(
     val tagName: String,
     val remoteVersionCode: Int,
     val apkUrl: String,
+    val releasePageUrl: String,
     val notes: String,
 )
 
 /**
- * آپدیتر خودکار از GitHub Releases (${githubRepo}).
- * هیچ صوت یا داده کاربری به اینترنت ارسال نمی‌شود؛ فقط در صورت اتصال به اینترنت،
- * آخرین Release گیت‌هاب را بررسی می‌کند و در صورت وجود نسخه جدیدتر، APK را دانلود و آماده نصب می‌کند.
+ * بررسی خودکار نسخه جدید از GitHub Releases (${githubRepo}).
+ * بدون مجوز پرخطر REQUEST_INSTALL_PACKAGES (برای عبور امن از Google Play Protect)؛
+ * در صورت وجود نسخه جدید، لینک مستقیم APK را در مرورگر گوشی باز می‌کند.
  */
 class GitHubAutoUpdater(private val context: Context) {
 
@@ -928,6 +894,7 @@ class GitHubAutoUpdater(private val context: Context) {
             conn.disconnect()
 
             val tagName = json.optString("tag_name", "").trim()
+            val releasePageUrl = json.optString("html_url", "https://github.com/\$repo/releases/latest").trim()
             val notes = json.optString("body", "").trim()
             val assets = json.optJSONArray("assets") ?: return@runCatching null
 
@@ -948,6 +915,7 @@ class GitHubAutoUpdater(private val context: Context) {
                     tagName = tagName,
                     remoteVersionCode = remoteCode,
                     apkUrl = apkUrl,
+                    releasePageUrl = releasePageUrl,
                     notes = notes,
                 )
             } else {
@@ -956,74 +924,12 @@ class GitHubAutoUpdater(private val context: Context) {
         }
     }
 
-    suspend fun downloadApk(
-        release: ReleaseInfo,
-        onProgress: (Int) -> Unit,
-    ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
-            val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
-            val outFile = File(dir, "seed-update-\${release.remoteVersionCode}.apk")
-            if (outFile.exists()) outFile.delete()
-
-            val conn = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "${appNameKt}-Android-Updater")
-            }
-            if (conn.responseCode !in 200..299) error("خطا در دانلود APK: HTTP \${conn.responseCode}")
-
-            val totalBytes = conn.contentLengthLong.coerceAtLeast(1L)
-            var readBytes = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(outFile).use { output ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        output.write(buf, 0, n)
-                        readBytes += n
-                        onProgress(((readBytes * 100L) / totalBytes).toInt().coerceIn(0, 100))
-                    }
-                }
-            }
-            conn.disconnect()
-            outFile
+    fun openReleaseDownload(release: ReleaseInfo) {
+        val target = release.apkUrl.ifBlank { release.releasePageUrl }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-    }
-
-    fun canInstallPackages(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.packageManager.canRequestPackageInstalls()
-        } else {
-            true
-        }
-    }
-
-    fun openInstallUnknownAppsSettings() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            runCatching {
-                context.startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:\${context.packageName}")
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
-        }
-    }
-
-    fun promptInstall(apkFile: File) {
-        val uri = FileProvider.getUriForFile(
-            context,
-            "\${context.packageName}.fileprovider",
-            apkFile
-        )
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(installIntent)
+        runCatching { context.startActivity(intent) }
     }
 
     private fun parseBuildNumber(tag: String): Int {
@@ -1947,6 +1853,14 @@ class UniversalAppController(private val context: Context) {
         context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    fun goHome() {
+        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(homeIntent) }
+    }
+
     fun shareMessageToApp(appName: String, message: String): Boolean {
         val targetPkg = findAppPackage(appName)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -2603,19 +2517,19 @@ class SeedForegroundService : Service() {
             SeedIntent.OpenBluetooth -> apps.openBluetoothSettings()${
               rawConfig.includeAccessibilityControl
                 ? `
-            SeedIntent.GoHome -> SeedAccessibilityService.instance?.goHome()
+            SeedIntent.GoHome -> SeedAccessibilityService.instance?.goHome() ?: apps.goHome()
             SeedIntent.GoBack -> SeedAccessibilityService.instance?.goBack()
             SeedIntent.OpenRecents -> SeedAccessibilityService.instance?.openRecents()
             SeedIntent.OpenNotifications -> SeedAccessibilityService.instance?.openNotifications()
             is SeedIntent.Scroll -> SeedAccessibilityService.instance?.scroll(intent.forward)
             is SeedIntent.ClickText -> SeedAccessibilityService.instance?.clickByText(intent.label)`
                 : `
-            SeedIntent.GoHome,
+            SeedIntent.GoHome -> apps.goHome()
             SeedIntent.GoBack,
             SeedIntent.OpenRecents,
             SeedIntent.OpenNotifications,
             is SeedIntent.Scroll,
-            is SeedIntent.ClickText -> tts.speak("سرویس دسترسی‌پذیری غیرفعال است")`
+            is SeedIntent.ClickText -> tts.speak("این دستور نیازمند نسخه با دسترسی‌پذیری است")`
             }
             SeedIntent.NextTrack -> apps.next()
             SeedIntent.PrevTrack -> apps.previous()
@@ -3306,22 +3220,8 @@ ${
     }
 
     private fun downloadAndInstallUpdate(rel: ReleaseInfo) {
-        if (!updater.canInstallPackages()) {
-            updateStatus = "لطفاً مجوز نصب آپدیت (Install unknown apps) را فعال کنید و دوباره بزنید."
-            updater.openInstallUnknownAppsSettings()
-            return
-        }
-        updateProgress = 0
-        lifecycleScope.launch {
-            val res = updater.downloadApk(rel) { pct -> updateProgress = pct }
-            updateProgress = null
-            res.onSuccess { apk ->
-                updateStatus = "دانلود کامل شد؛ در حال باز کردن نصب‌کننده..."
-                updater.promptInstall(apk)
-            }.onFailure { err ->
-                updateStatus = "خطا در دانلود آپدیت: \${err.message ?: ""}"
-            }
-        }
+        updateStatus = "در حال باز کردن لینک دانلود نسخه \${rel.tagName}..."
+        updater.openReleaseDownload(rel)
     }`
         : ""
     }

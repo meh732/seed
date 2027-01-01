@@ -495,7 +495,7 @@ git push -u origin main`;
                   </label>
                   <label className="flex items-center justify-between gap-3 cursor-pointer">
                     <span className="text-sm text-[#F3F5F7]">
-                      سرویس Accessibility برای کنترل داخل تمام اپ‌ها
+                      سرویس Accessibility (اختیاری — باعث هشدار Play Protect هنگام نصب می‌شود)
                     </span>
                     <input
                       type="checkbox"
