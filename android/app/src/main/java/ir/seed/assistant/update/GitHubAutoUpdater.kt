@@ -161,7 +161,7 @@ class GitHubAutoUpdater(private val context: Context) {
     }
 
     private fun parseBuildNumber(tag: String): Int {
-        val match = Regex("(\d+)\s*$").find(tag)
+        val match = Regex("(\\d+)\\s*$").find(tag)
         return match?.groupValues?.get(1)?.toIntOrNull() ?: 0
     }
 }

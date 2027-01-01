@@ -972,7 +972,7 @@ class GitHubAutoUpdater(private val context: Context) {
     }
 
     private fun parseBuildNumber(tag: String): Int {
-        val match = Regex("(\\d+)\\s*$").find(tag)
+        val match = Regex("(\\\\d+)\\\\s*$").find(tag)
         return match?.groupValues?.get(1)?.toIntOrNull() ?: 0
     }
 }
@@ -1571,7 +1571,7 @@ sealed class SeedIntent {
 object SeedWakeWordAndIntentParser {
 
     private val wakeRegex = Regex(
-        """^(?:سلام|هی|هیی|اوکی)?\s*(?:سید|سیده|seed|sid|sead|سیت|صید)\b\s*""",
+        """^(?:سلام|هی|هیی|اوکی)?\\s*(?:سید|سیده|seed|sid|sead|سیت|صید)\\b\\s*""",
         RegexOption.IGNORE_CASE
     )
 
@@ -1585,7 +1585,7 @@ object SeedWakeWordAndIntentParser {
             .replace(Regex("[أإآؤ]"), "ا")
             .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
             .replace(Regex("[،,؛;:.!?؟\\"'«»()]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(Regex("\\\\s+"), " ")
             .trim()
     }
 
@@ -1603,14 +1603,14 @@ object SeedWakeWordAndIntentParser {
         }
 
         val callPatterns = listOf(
-            Regex("""به\s+(.+?)\s+(?:زنگ بزن|تماس بگیر|بگیر)"""),
-            Regex("""(?:زنگ بزن|تماس بگیر)\s+(?:به|با)\s+(.+)"""),
-            Regex("""(?:تماس با|شماره)\s+(.+?)(?:\s+رو بگیر|\s+بگیر|$)""")
+            Regex("""به\\s+(.+?)\\s+(?:زنگ بزن|تماس بگیر|بگیر)"""),
+            Regex("""(?:زنگ بزن|تماس بگیر)\\s+(?:به|با)\\s+(.+)"""),
+            Regex("""(?:تماس با|شماره)\\s+(.+?)(?:\\s+رو بگیر|\\s+بگیر|$)""")
         )
         for (regex in callPatterns) {
             val m = regex.find(command)
             if (m != null) {
-                val targetName = m.groupValues[1].replace(Regex("\\s+(رو|را)$"), "").trim()
+                val targetName = m.groupValues[1].replace(Regex("\\\\s+(رو|را)$"), "").trim()
                 if (targetName.isNotEmpty()) return hadWake to SeedIntent.CallContact(targetName)
             }
         }
@@ -1622,7 +1622,7 @@ object SeedWakeWordAndIntentParser {
         if (Regex("(اسکرول پایین|برو پایین|بیا پایین)").containsMatchIn(command)) return hadWake to SeedIntent.Scroll(true)
         if (Regex("(اسکرول بالا|برو بالا|بیا بالا)").containsMatchIn(command)) return hadWake to SeedIntent.Scroll(false)
 
-        Regex("""(?:روی|رو)\s+(.+?)\s+(?:بزن|کلیک کن)""").find(command)?.let {
+        Regex("""(?:روی|رو)\\s+(.+?)\\s+(?:بزن|کلیک کن)""").find(command)?.let {
             return hadWake to SeedIntent.ClickText(it.groupValues[1].trim())
         }
 
@@ -1632,7 +1632,7 @@ object SeedWakeWordAndIntentParser {
         if (Regex("(وای فای|وایفای|wifi)").containsMatchIn(command)) return hadWake to SeedIntent.OpenWifi
         if (Regex("(بلوتوث|bluetooth)").containsMatchIn(command)) return hadWake to SeedIntent.OpenBluetooth
 
-        Regex("""(?:تو|در)\s+(.+?)\s+(?:پیام بده|بنویس|بفرست)\s+(.+)""").find(command)?.let {
+        Regex("""(?:تو|در)\\s+(.+?)\\s+(?:پیام بده|بنویس|بفرست)\\s+(.+)""").find(command)?.let {
             return hadWake to SeedIntent.SendMessage(it.groupValues[1].trim(), it.groupValues[2].trim())
         }
 
@@ -1650,7 +1650,7 @@ object SeedWakeWordAndIntentParser {
             return hadWake to SeedIntent.PlayMedia(appName.ifEmpty { null })
         }
 
-        Regex("""(.+?)\s*(?:رو|را)?\s*(?:باز کن|اجرا کن|بیار)""").find(command)?.let {
+        Regex("""(.+?)\\s*(?:رو|را)?\\s*(?:باز کن|اجرا کن|بیار)""").find(command)?.let {
             return hadWake to SeedIntent.OpenApp(it.groupValues[1].trim())
         }
 
