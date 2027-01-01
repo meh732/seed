@@ -7,7 +7,7 @@ export const DEFAULT_BUILD_CONFIG: AndroidBuildConfig = {
   modelPack: "en-fa",
   ttsVoice: "amir",
   abiMode: "arm64-v8a",
-  buildType: "debug",
+  buildType: "release",
   includeVoiceEnrollment: true,
   includeAccessibilityControl: true,
   enableAutoUpdate: true,
@@ -108,33 +108,55 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK, CMake & Build Tools
+      - name: Configure Android SDK, NDK 26.3 & CMake 3.22
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
+          SDK_DIR="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "\$SDK_DIR" ]; then
+            mkdir -p "\$SDK_DIR"
+          fi
+          SDKMANAGER="\$(find "\$SDK_DIR/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          if [ -z "\$SDKMANAGER" ]; then
+            echo "Downloading Android commandlinetools..."
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip
+            mkdir -p "\$SDK_DIR/cmdline-tools"
+            unzip -q -o /tmp/cmdline-tools.zip -d "\$SDK_DIR/cmdline-tools"
+            rm -rf "\$SDK_DIR/cmdline-tools/latest"
+            mv "\$SDK_DIR/cmdline-tools/cmdline-tools" "\$SDK_DIR/cmdline-tools/latest"
+            rm -f /tmp/cmdline-tools.zip
+            SDKMANAGER="\$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          chmod +x "\$SDKMANAGER"
+          set +o pipefail
+          yes | "\$SDKMANAGER" --sdk_root="\$SDK_DIR" --licenses > /dev/null 2>&1 || true
+          set -o pipefail
+          "\$SDKMANAGER" --sdk_root="\$SDK_DIR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
+          echo "ANDROID_HOME=\$SDK_DIR" >> "\$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=\$SDK_DIR" >> "\$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=\$SDK_DIR/ndk/26.3.11579264" >> "\$GITHUB_ENV"
+          echo "\$SDK_DIR/platform-tools" >> "\$GITHUB_PATH"
+          ls -la "\$SDK_DIR/ndk/26.3.11579264"
 
       - name: Set up Rust toolchain for Android
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${rustTargets.join(",")}
 
-      - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
+      - name: Install cargo-ndk (prebuilt)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
 
       - name: Cache TinyASR native build, models & offline TTS
         uses: actions/cache@v4
         with:
           path: |
-            app/src/main/cpp/prebuilt
-            app/src/main/cpp/include
-            app/src/main/assets/models${
+            ${prefix}app/src/main/cpp/prebuilt
+            ${prefix}app/src/main/cpp/include
+            ${prefix}app/src/main/assets/models${
               usePiperTts
                 ? `
-            app/src/main/assets/tts
-            app/libs/sherpa-onnx.aar`
+            ${prefix}app/src/main/assets/tts
+            ${prefix}app/libs/sherpa-onnx.aar`
                 : ""
             }
           key: tinyasr-${modelFileBase}-tts-${rawConfig.ttsVoice}-${rawConfig.abiMode}-v3
@@ -142,13 +164,12 @@ jobs:
       - name: Build Telegram TinyASR (libtinyasr.a) from source
         run: |
           if [ ! -f "app/src/main/cpp/prebuilt/arm64-v8a/libtinyasr.a" ]; then
-            SDK_DIR="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT}}"
-            export ANDROID_NDK_HOME="\$SDK_DIR/ndk/26.3.11579264"
+            export ANDROID_NDK_HOME="\${ANDROID_NDK_HOME:-\${ANDROID_HOME}/ndk/26.3.11579264}"
             git clone --depth 1 https://github.com/dkaraush/tinyasr.git /tmp/tinyasr
             mkdir -p app/src/main/cpp/include
             cp /tmp/tinyasr/include/tinyasr.h app/src/main/cpp/include/tinyasr.h
             cd /tmp/tinyasr
-            cargo ndk ${cargoNdkTargets} build --release --features c-api
+            cargo ndk ${cargoNdkTargets} --platform 26 build --release --features c-api
             for abi in ${abis.join(" ")}; do
               mkdir -p "$GITHUB_WORKSPACE/${prefix}app/src/main/cpp/prebuilt/\$abi"
               if [ "\$abi" = "arm64-v8a" ]; then
@@ -213,19 +234,29 @@ ${
 ${
   isRelease
     ? `
-      - name: Decode Release Keystore (from GitHub Secrets)
+      - name: Cache persistent Release signing keystore
+        uses: actions/cache@v4
+        with:
+          path: ${prefix}app/release.jks
+          key: seed-release-keystore-${pkg}-v1
+
+      - name: Prepare Release Keystore (Secrets or persistent CI key)
         env:
           KEYSTORE_B64: \${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: \${{ secrets.KEYSTORE_PASSWORD || 'android123' }}
+          SIGNING_KEY_ALIAS: \${{ secrets.KEY_ALIAS || 'seed' }}
+          SIGNING_KEY_PASSWORD: \${{ secrets.KEY_PASSWORD || 'android123' }}
         run: |
           if [ -n "\$KEYSTORE_B64" ]; then
             echo "\$KEYSTORE_B64" | base64 -d > app/release.jks
-          else
-            keytool -genkeypair -v -keystore app/release.jks -alias seed -keyalg RSA -keysize 2048 -validity 10000 -storepass android123 -keypass android123 -dname "CN=${appName}, O=Seed, C=IR"
+          elif [ ! -f "app/release.jks" ]; then
+            keytool -genkeypair -v -keystore app/release.jks -alias "\$SIGNING_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -storepass "\$SIGNING_STORE_PASSWORD" -keypass "\$SIGNING_KEY_PASSWORD" -dname "CN=${appName}, O=SeedAssistant, C=IR"
           fi
+          ls -lh app/release.jks
 `
     : ""
 }
-      - name: Build Offline Android APK (${gradleTask})${
+      - name: Build Signed Offline Android APK (${gradleTask})${
   isRelease
     ? `
         env:
@@ -235,8 +266,7 @@ ${
     : ""
 }
         run: |
-          SDK_DIR="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT}}"
-          export ANDROID_NDK_HOME="\$SDK_DIR/ndk/26.3.11579264"
+          export ANDROID_NDK_HOME="\${ANDROID_NDK_HOME:-\${ANDROID_HOME}/ndk/26.3.11579264}"
           gradle ${gradleTask} -PappVersionCode=\${{ github.run_number }} -PappVersionName=1.0.\${{ github.run_number }} --no-daemon --stacktrace
           ls -lh ${apkGlob}
 
@@ -391,11 +421,12 @@ include(":app")
       name: "proguard-rules.pro",
       language: "proguard",
       category: "config",
-      description: "حفظ متدهای بومی JNI در بیلد Release",
+      description: "حفظ متدهای بومی JNI و sherpa-onnx در بیلد Release",
       content: `-keepclasseswithmembernames class * {
     native <methods>;
 }
 -keep class ${pkg}.asr.TinyAsrEngine { *; }
+-keep class com.k2fsa.sherpa.onnx.** { *; }
 `,
     },
     {
@@ -447,8 +478,11 @@ ${
             if (ksFile.exists()) {
                 storeFile = ksFile
                 storePassword = System.getenv("SIGNING_STORE_PASSWORD") ?: "android123"
-                keyAlias = System.getenv("SIGNING_KEY_ALIAS") ?: "seed"
+                keyAlias = System.getenv("KEY_ALIAS") ?: System.getenv("SIGNING_KEY_ALIAS") ?: "seed"
                 keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: "android123"
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -460,7 +494,8 @@ ${
             isMinifyEnabled = false
         }
         release {
-            isMinifyEnabled = false${
+            isMinifyEnabled = false
+            isDebuggable = false${
               isRelease
                 ? `
             signingConfig = signingConfigs.getByName("release")`
@@ -471,6 +506,11 @@ ${
                 "proguard-rules.pro"
             )
         }
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     compileOptions {

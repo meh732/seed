@@ -17,7 +17,7 @@ git push -u origin main
    - موتور رسمی `dkaraush/tinyasr` را کلون و `libtinyasr.a` را برای `arm64-v8a` کامپایل می‌کند.
    - مدل آفلاین **`en-fa.tzf`** و **`silero_vad.onnx`** را از `TelegramMessenger/TinyASR` دانلود کرده داخل APK قرار می‌دهد.
    - موتور صوتی آفلاین **`sherpa-onnx`** و صدای طبیعی فارسی **`vits-piper-fa_IR-amir-medium`** (Piper VITS) را دانلود و داخل APK قرار می‌دهد تا بدون اینترنت و بدون پک فارسی گوگل با صدای واضح فارسی پاسخ دهد.
-   - فایل `app-debug.apk` را می‌سازد و هم در **Artifacts** و هم در بخش **Releases** آپلود می‌کند.
+   - فایل `app-release.apk` را می‌سازد و هم در **Artifacts** و هم در بخش **Releases** آپلود می‌کند.
 4. از گوشی خود وارد **GitHub → Releases** شوید، APK را دانلود و نصب کنید.
 
 ## تنظیمات یک‌باره روی گوشی (مثل Samsung Bixby)
