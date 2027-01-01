@@ -1,0 +1,6 @@
+{
+  "name": "Seed — دستیار صوتی اندروید (TinyASR فارسی)",
+  "description": "ساخت خودکار APK کاملاً آفلاین دستیار صوتی اندروید Seed با TinyASR تلگرام و GitHub Actions؛ کنترل تمام اپلیکیشن‌ها، هندزفری بلوتوثی و تشخیص صدای صاحب گوشی.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

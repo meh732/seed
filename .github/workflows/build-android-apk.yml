@@ -1,0 +1,146 @@
+name: Build Offline Seed APK (TinyASR)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK, CMake & Build Tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
+
+      - name: Set up Rust toolchain for Android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Cache TinyASR native build, models & offline TTS
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/main/cpp/prebuilt
+            app/src/main/cpp/include
+            app/src/main/assets/models
+            app/src/main/assets/tts
+            app/libs/sherpa-onnx.aar
+          key: tinyasr-en-fa-tts-amir-arm64-v8a-v3
+
+      - name: Build Telegram TinyASR (libtinyasr.a) from source
+        run: |
+          if [ ! -f "app/src/main/cpp/prebuilt/arm64-v8a/libtinyasr.a" ]; then
+            SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+            export ANDROID_NDK_HOME="$SDK_DIR/ndk/26.3.11579264"
+            git clone --depth 1 https://github.com/dkaraush/tinyasr.git /tmp/tinyasr
+            mkdir -p app/src/main/cpp/include
+            cp /tmp/tinyasr/include/tinyasr.h app/src/main/cpp/include/tinyasr.h
+            cd /tmp/tinyasr
+            cargo ndk -t arm64-v8a build --release --features c-api
+            for abi in arm64-v8a; do
+              mkdir -p "$GITHUB_WORKSPACE/android/app/src/main/cpp/prebuilt/$abi"
+              if [ "$abi" = "arm64-v8a" ]; then
+                cp target/aarch64-linux-android/release/libtinyasr.a "$GITHUB_WORKSPACE/android/app/src/main/cpp/prebuilt/arm64-v8a/libtinyasr.a"
+              fi
+              if [ "$abi" = "armeabi-v7a" ]; then
+                cp target/armv7-linux-androideabi/release/libtinyasr.a "$GITHUB_WORKSPACE/android/app/src/main/cpp/prebuilt/armeabi-v7a/libtinyasr.a"
+              fi
+            done
+            cd "$GITHUB_WORKSPACE/android/"
+            rm -rf /tmp/tinyasr
+          fi
+          ls -lh app/src/main/cpp/prebuilt/arm64-v8a/libtinyasr.a
+          ls -lh app/src/main/cpp/include/tinyasr.h
+
+      - name: Download Offline Telegram TinyASR Model (en-fa.tzf) & Silero VAD
+        run: |
+          mkdir -p app/src/main/assets/models
+          if [ ! -f "app/src/main/assets/models/en-fa.tzf" ]; then
+            curl -fL "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-fa.tzf.gz" -o /tmp/en-fa.tzf.gz
+            gunzip -c /tmp/en-fa.tzf.gz > app/src/main/assets/models/en-fa.tzf
+            rm -f /tmp/en-fa.tzf.gz
+          fi
+          if [ ! -f "app/src/main/assets/models/silero_vad.onnx" ]; then
+            curl -fL "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz" -o /tmp/silero_vad.onnx.gz
+            gunzip -c /tmp/silero_vad.onnx.gz > app/src/main/assets/models/silero_vad.onnx
+            rm -f /tmp/silero_vad.onnx.gz
+          fi
+          ls -lh app/src/main/assets/models/
+
+      - name: Download Offline Persian Piper TTS (vits-piper-fa_IR-amir-medium) & sherpa-onnx AAR
+        run: |
+          mkdir -p app/libs app/src/main/assets/tts
+          if [ ! -f "app/libs/sherpa-onnx.aar" ]; then
+            AAR_URL=$(python3 scripts/fetch-sherpa-aar.py)
+            echo "Downloading AAR: $AAR_URL"
+            curl -fL "$AAR_URL" -o app/libs/sherpa-onnx.aar
+          fi
+          if [ ! -f "app/src/main/assets/tts/model.onnx" ]; then
+            curl -fL "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fa_IR-amir-medium.tar.bz2" -o /tmp/fa_tts.tar.bz2
+            rm -rf /tmp/fa_tts && mkdir -p /tmp/fa_tts
+            tar -xjf /tmp/fa_tts.tar.bz2 -C /tmp/fa_tts --strip-components=1
+            cp /tmp/fa_tts/*.onnx app/src/main/assets/tts/model.onnx
+            cp /tmp/fa_tts/tokens.txt app/src/main/assets/tts/tokens.txt
+            if [ -d "/tmp/fa_tts/espeak-ng-data" ]; then
+              rm -rf app/src/main/assets/tts/espeak-ng-data
+              cp -r /tmp/fa_tts/espeak-ng-data app/src/main/assets/tts/espeak-ng-data
+            fi
+            rm -rf /tmp/fa_tts /tmp/fa_tts.tar.bz2
+          fi
+          ls -lh app/libs/sherpa-onnx.aar
+          ls -lh app/src/main/assets/tts/
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build Offline Android APK (assembleDebug)
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          export ANDROID_NDK_HOME="$SDK_DIR/ndk/26.3.11579264"
+          gradle assembleDebug --no-daemon --stacktrace
+          ls -lh app/build/outputs/apk/debug/*.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Seed-Offline-TinyASR-debug-APK
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 30
+
+      - name: Publish Installable APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: "Seed Offline APK v1.0.${{ github.run_number }}"
+          body: |
+            نسخه کاملاً آفلاین **Seed** (بدون مجوز اینترنت!) با موتور تشخیص گفتار **TinyASR تلگرام (en-fa.tzf)** و پاسخ صوتی فارسی آفلاین **Piper (amir)**.
+            فایل APK را مستقیماً روی گوشی اندروید دانلود و نصب کنید.
+          files: android/app/build/outputs/apk/debug/*.apk

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Seed" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0C0E10</item>
+        <item name="android:statusBarColor">#0C0E10</item>
+        <item name="android:navigationBarColor">#0C0E10</item>
+    </style>
+
+    <style name="Theme.Seed.Overlay" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+</resources>
