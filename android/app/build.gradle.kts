@@ -17,7 +17,7 @@ android {
         versionName = (project.findProperty("appVersionName") as String?) ?: "1.0.0"
 
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
         externalNativeBuild {
             cmake {

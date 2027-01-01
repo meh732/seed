@@ -90,7 +90,7 @@ jobs:
       - name: Set up Rust toolchain for Android
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi
 
       - name: Install cargo-ndk (prebuilt)
         uses: taiki-e/install-action@v2
@@ -106,18 +106,25 @@ jobs:
             android/app/src/main/assets/models
             android/app/src/main/assets/tts
             android/app/libs/sherpa-onnx.aar
-          key: tinyasr-en-fa-tts-amir-arm64-v8a-v3
+          key: tinyasr-en-fa-tts-amir-both-v4
 
       - name: Build Telegram TinyASR (libtinyasr.a) from source
         run: |
-          if [ ! -f "app/src/main/cpp/prebuilt/arm64-v8a/libtinyasr.a" ]; then
+          NEED_BUILD=0
+          for abi in arm64-v8a armeabi-v7a; do
+            if [ ! -f "app/src/main/cpp/prebuilt/$abi/libtinyasr.a" ]; then
+              NEED_BUILD=1
+            fi
+          done
+          if [ "$NEED_BUILD" -eq 1 ]; then
             export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_HOME}/ndk/26.3.11579264}"
+            export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="-C target-feature=+neon"
             git clone --depth 1 https://github.com/dkaraush/tinyasr.git /tmp/tinyasr
             mkdir -p app/src/main/cpp/include
             cp /tmp/tinyasr/include/tinyasr.h app/src/main/cpp/include/tinyasr.h
             cd /tmp/tinyasr
-            cargo ndk -t arm64-v8a --platform 26 build --release --features c-api
-            for abi in arm64-v8a; do
+            cargo ndk -t arm64-v8a -t armeabi-v7a --platform 26 build --release --features c-api
+            for abi in arm64-v8a armeabi-v7a; do
               mkdir -p "$GITHUB_WORKSPACE/android/app/src/main/cpp/prebuilt/$abi"
               if [ "$abi" = "arm64-v8a" ]; then
                 cp target/aarch64-linux-android/release/libtinyasr.a "$GITHUB_WORKSPACE/android/app/src/main/cpp/prebuilt/arm64-v8a/libtinyasr.a"
@@ -129,7 +136,9 @@ jobs:
             cd "$GITHUB_WORKSPACE/android/"
             rm -rf /tmp/tinyasr
           fi
-          ls -lh app/src/main/cpp/prebuilt/arm64-v8a/libtinyasr.a
+          for abi in arm64-v8a armeabi-v7a; do
+            ls -lh "app/src/main/cpp/prebuilt/$abi/libtinyasr.a"
+          done
           ls -lh app/src/main/cpp/include/tinyasr.h
 
       - name: Download Offline Telegram TinyASR Model (en-fa.tzf) & Silero VAD

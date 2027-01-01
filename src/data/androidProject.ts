@@ -6,7 +6,7 @@ export const DEFAULT_BUILD_CONFIG: AndroidBuildConfig = {
   wakeReply: "من در خدمتم",
   modelPack: "en-fa",
   ttsVoice: "amir",
-  abiMode: "arm64-v8a",
+  abiMode: "both",
   buildType: "release",
   includeVoiceEnrollment: true,
   includeAccessibilityControl: true,
@@ -192,12 +192,19 @@ jobs:
             ${prefix}app/libs/sherpa-onnx.aar`
                 : ""
             }
-          key: tinyasr-${modelFileBase}-tts-${rawConfig.ttsVoice}-${rawConfig.abiMode}-v3
+          key: tinyasr-${modelFileBase}-tts-${rawConfig.ttsVoice}-${rawConfig.abiMode}-v4
 
       - name: Build Telegram TinyASR (libtinyasr.a) from source
         run: |
-          if [ ! -f "app/src/main/cpp/prebuilt/arm64-v8a/libtinyasr.a" ]; then
+          NEED_BUILD=0
+          for abi in ${abis.join(" ")}; do
+            if [ ! -f "app/src/main/cpp/prebuilt/\$abi/libtinyasr.a" ]; then
+              NEED_BUILD=1
+            fi
+          done
+          if [ "\$NEED_BUILD" -eq 1 ]; then
             export ANDROID_NDK_HOME="\${ANDROID_NDK_HOME:-\${ANDROID_HOME}/ndk/26.3.11579264}"
+            export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="-C target-feature=+neon"
             git clone --depth 1 https://github.com/dkaraush/tinyasr.git /tmp/tinyasr
             mkdir -p app/src/main/cpp/include
             cp /tmp/tinyasr/include/tinyasr.h app/src/main/cpp/include/tinyasr.h
@@ -215,7 +222,9 @@ jobs:
             cd "$GITHUB_WORKSPACE/${prefix || "."}"
             rm -rf /tmp/tinyasr
           fi
-          ls -lh app/src/main/cpp/prebuilt/arm64-v8a/libtinyasr.a
+          for abi in ${abis.join(" ")}; do
+            ls -lh "app/src/main/cpp/prebuilt/\$abi/libtinyasr.a"
+          done
           ls -lh app/src/main/cpp/include/tinyasr.h
 
       - name: Download Offline Telegram TinyASR Model (${modelFileBase}.tzf) & Silero VAD
