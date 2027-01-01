@@ -33,6 +33,7 @@ class SeedOverlayActivity : ComponentActivity() {
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
         }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val statusText = intent?.getStringExtra("status_text") ?: "من در خدمتم"
         val isVerified = intent?.getBooleanExtra("verified", true) ?: true

@@ -125,7 +125,7 @@ jobs:
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
           export ANDROID_NDK_HOME="$SDK_DIR/ndk/26.3.11579264"
-          gradle assembleDebug --no-daemon --stacktrace
+          gradle assembleDebug -PappVersionCode=${{ github.run_number }} -PappVersionName=1.0.${{ github.run_number }} --no-daemon --stacktrace
           ls -lh app/build/outputs/apk/debug/*.apk
 
       - name: Upload APK Artifact
@@ -141,6 +141,7 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: "Seed Offline APK v1.0.${{ github.run_number }}"
           body: |
-            نسخه کاملاً آفلاین **Seed** (بدون مجوز اینترنت!) با موتور تشخیص گفتار **TinyASR تلگرام (en-fa.tzf)** و پاسخ صوتی فارسی آفلاین **Piper (amir)**.
+            نسخه آفلاین **Seed** (پردازش صوت و پاسخ فارسی کاملاً آفلاین روی گوشی) با موتور تشخیص گفتار **TinyASR تلگرام (en-fa.tzf)** و پاسخ صوتی فارسی آفلاین **Piper (amir)**.
+            قابلیت آپدیت خودکار از مخزن `meh732/seed` فعال است.
             فایل APK را مستقیماً روی گوشی اندروید دانلود و نصب کنید.
           files: android/app/build/outputs/apk/debug/*.apk

@@ -24,33 +24,45 @@ const HEADSET_HERO = "/src/assets/images/headset_studio_1798823871140.jpg";
 const PHONE_SETUP_STEPS = [
   {
     step: "01",
-    title: "نصب APK و اعطای مجوزهای محلی",
+    title: "درخواست خودکار مجوزهای اصلی در اولین اجرا",
     detail:
-      "فایل APK را از بخش Releases گیت‌هاب روی گوشی دانلود و نصب کنید. اپ هیچ مجوز اینترنتی ندارد و تنها مجوز میکروفون، تماس، مخاطبین و بلوتوث را می‌خواهد.",
+      "به‌محض باز کردن اپ، ویزارد هوشمند دسترسی میکروفون، مخاطبین، تماس، وضعیت تماس، پاسخ/قطع تماس، بلوتوث هندزفری و اعلان‌ها را یک‌جا درخواست می‌کند.",
   },
   {
     step: "02",
-    title: "ضبط ۳ مرحله‌ای صدای صاحب گوشی",
+    title: "نمایش روی سایر برنامه‌ها (Overlay)",
     detail:
-      "داخل اپ وارد «ثبت ۳ مرحله‌ای صدای صاحب گوشی» شوید و سه جمله فارسی را ضبط و ذخیره کنید تا فقط با صدای شما روی صفحه قفل یا هندزفری اجرا شود.",
+      "برای باز شدن نوار شناور دستیار مثل Samsung Bixby روی صفحه اصلی و تمام اپلیکیشن‌های در حال اجرا.",
   },
   {
     step: "03",
-    title: "انتخاب به‌عنوان دستیار پیش‌فرض (جایگزین Samsung Bixby)",
+    title: "بیدار شدن روی صفحه قفل (Full-Screen Intent)",
     detail:
-      "در Settings → Apps → Default apps → Digital assistant app گزینه Seed را انتخاب کنید تا با دکمه کناری گوشی، هندزفری یا گفتن «سلام seed» فقط نوار شناور پایین باز شود.",
+      "مخصوص اندروید ۱۴ به بالا تا وقتی صفحه خاموش یا قفل است، با گفتن «سلام seed» یا دکمه هندزفری صفحه روشن و دستور اجرا شود.",
   },
   {
     step: "04",
-    title: "فعال‌سازی Accessibility برای کنترل همه اپ‌ها",
+    title: "عدم محدودیت باتری (Unrestricted)",
     detail:
-      "در Settings → Accessibility → Installed apps سرویس Seed را روشن کنید تا کلیک روی دکمه‌ها، اسکرول، بازگشت، هوم و تایپ داخل تلگرام، اسپاتیفای، اینستاگرام و سایر اپ‌ها فعال شود.",
+      "جلوگیری از بسته‌شدن سرویس آفلاین پس‌زمینه توسط سیستم‌عامل هنگام خاموش شدن صفحه گوشی.",
   },
   {
     step: "05",
-    title: "آزادسازی باتری برای کارکرد پس‌زمینه و صفحه قفل",
+    title: "فعال‌سازی Accessibility برای کنترل همه اپ‌ها",
     detail:
-      "در تنظیمات باتری گوشی گزینه Unrestricted را فعال کنید تا اندروید سرویس شنیدن آفلاین را پس از خاموش شدن صفحه متوقف نکند.",
+      "در Settings → Accessibility → Installed apps سرویس Seed را روشن کنید تا کلیک، اسکرول، بازگشت، هوم و تایپ داخل تلگرام، اسپاتیفای، اینستاگرام و سایر اپ‌ها فعال شود.",
+  },
+  {
+    step: "06",
+    title: "انتخاب به‌عنوان دستیار پیش‌فرض (جایگزین Bixby)",
+    detail:
+      "در Digital assistant app گزینه Seed را انتخاب کنید تا با دکمه کناری گوشی، هندزفری یا صدا مستقیم اجرا شود.",
+  },
+  {
+    step: "07",
+    title: "ضبط ۳ مرحله‌ای صدای صاحب گوشی",
+    detail:
+      "سه جمله فارسی را داخل اپ ضبط کنید تا روی صفحه قفل و هندزفری فقط به صدای شما پاسخ دهد و با صدای فارسی آفلاین (Piper) جواب بدهد.",
   },
 ];
 
@@ -76,11 +88,17 @@ export default function App() {
   const projectFiles = useMemo(() => buildAndroidProjectFiles(config), [config]);
   const workflowFile = projectFiles[0];
 
+  const cleanRepo = config.githubRepo
+    .trim()
+    .replace(/^https?:\/\/github\.com\//i, "")
+    .replace(/\.git$/i, "")
+    .replace(/^\/+|\/+$/g, "") || "meh732/seed";
+
   const gitPushCommands = `git init
 git add .
 git commit -m "Build offline ${config.appName.trim() || "Seed"} APK with TinyASR"
 git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
+git remote add origin https://github.com/${cleanRepo}.git
 git push -u origin main`;
 
   const updateConfig = (patch: Partial<AndroidBuildConfig>) => {
@@ -187,7 +205,7 @@ git push -u origin main`;
               <div className="lg:col-span-7 space-y-5">
                 <div className="flex items-center gap-2 text-xs text-[#10B981] font-medium">
                   <ShieldOff className="w-4 h-4" />
-                  <span>۱۰۰٪ آفلاین · بدون مجوز اینترنت در اندروید · بدون شبیه‌ساز</span>
+                  <span>سازگار با اندروید ۱۰ تا ۱۵ · پردازش صوت و پاسخ فارسی کاملاً آفلاین</span>
                 </div>
                 <h1 className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight text-[#F3F5F7]">
                   ساخت خودکار APK اندروید{" "}
@@ -468,6 +486,35 @@ git push -u origin main`;
                       className="w-4 h-4 accent-[#10B981] cursor-pointer"
                     />
                   </label>
+                  <label className="flex items-center justify-between gap-3 cursor-pointer">
+                    <span className="text-sm text-[#F3F5F7]">
+                      آپدیت خودکار از GitHub Releases
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={config.enableAutoUpdate}
+                      onChange={(e) =>
+                        updateConfig({ enableAutoUpdate: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-[#10B981] cursor-pointer"
+                    />
+                  </label>
+                  {config.enableAutoUpdate && (
+                    <div className="space-y-1.5 pt-1">
+                      <label htmlFor="gh-repo" className="block text-xs text-[#98A2B3]">
+                        آدرس مخزن گیت‌هاب برای آپدیت خودکار
+                      </label>
+                      <input
+                        id="gh-repo"
+                        type="text"
+                        dir="ltr"
+                        value={config.githubRepo}
+                        onChange={(e) => updateConfig({ githubRepo: e.target.value })}
+                        placeholder="meh732/seed"
+                        className="w-full px-3.5 py-2 rounded-lg bg-[#0F1215] border border-[#23282E] text-xs font-mono text-[#F3F5F7] focus:outline-none focus:border-[#10B981] min-h-[40px]"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 

@@ -13,6 +13,8 @@ export interface AndroidBuildConfig {
   buildType: AndroidBuildType;
   includeVoiceEnrollment: boolean;
   includeAccessibilityControl: boolean;
+  enableAutoUpdate: boolean;
+  githubRepo: string;
 }
 
 export interface AndroidFile {

@@ -1,15 +1,15 @@
-# Seed — دستیار صوتی ۱۰۰٪ آفلاین اندروید (TinyASR تلگرام + GitHub Auto-Build)
+# Seed — دستیار صوتی آفلاین اندروید (TinyASR تلگرام + GitHub Auto-Build & Auto-Update)
 
-این پروژه **کاملاً بدون مجوز اینترنت** (`INTERNET` در مانیفست وجود ندارد) ساخته می‌شود و از **GitHub Actions** برای ساخت خودکار فایل نصبی `.apk` استفاده می‌کند.
+پردازش ویس، پاسخ صوتی فارسی، تشخیص صدای مالک و کنترل اپ‌ها **۱۰۰٪ آفلاین روی گوشی** انجام می‌شوند و تنها بررسی آپدیت از مخزن `https://github.com/meh732/seed` انجام می‌گیرد.
 
 ## ساخت خودکار APK از طریق GitHub (بدون نیاز به Android Studio)
-1. این پروژه را در یک مخزن جدید GitHub Push کنید:
+1. این پروژه را در مخزن GitHub خود Push کنید:
 ```bash
 git init
 git add .
 git commit -m "Initial Seed offline TinyASR app"
 git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
+git remote add origin https://github.com/meh732/seed.git
 git push -u origin main
 ```
 2. وارد تب **Actions** در مخزن گیت‌هاب شوید.

@@ -10,7 +10,18 @@ export const DEFAULT_BUILD_CONFIG: AndroidBuildConfig = {
   buildType: "debug",
   includeVoiceEnrollment: true,
   includeAccessibilityControl: true,
+  enableAutoUpdate: true,
+  githubRepo: "meh732/seed",
 };
+
+function sanitizeGithubRepo(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/^https?:\/\/github\.com\//i, "")
+    .replace(/\.git$/i, "")
+    .replace(/^\/+|\/+$/g, "");
+  return /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(cleaned) ? cleaned : "meh732/seed";
+}
 
 function sanitizePackageName(raw: string): string {
   const cleaned = raw
@@ -52,6 +63,8 @@ export function buildAndroidProjectFiles(
   const modelLangArg = rawConfig.modelPack === "en-fa" ? "fa" : "fa";
   const usePiperTts = rawConfig.ttsVoice !== "system";
   const piperModelName = usePiperTts ? `vits-piper-fa_IR-${rawConfig.ttsVoice}-medium` : "";
+  const githubRepo = sanitizeGithubRepo(rawConfig.githubRepo || "meh732/seed");
+  const enableAutoUpdate = rawConfig.enableAutoUpdate !== false;
   const abis = rawConfig.abiMode === "both" ? ["arm64-v8a", "armeabi-v7a"] : ["arm64-v8a"];
   const rustTargets =
     rawConfig.abiMode === "both"
@@ -224,7 +237,7 @@ ${
         run: |
           SDK_DIR="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT}}"
           export ANDROID_NDK_HOME="\$SDK_DIR/ndk/26.3.11579264"
-          gradle ${gradleTask} --no-daemon --stacktrace
+          gradle ${gradleTask} -PappVersionCode=\${{ github.run_number }} -PappVersionName=1.0.\${{ github.run_number }} --no-daemon --stacktrace
           ls -lh ${apkGlob}
 
       - name: Upload APK Artifact
@@ -240,11 +253,15 @@ ${
           tag_name: v1.0.\${{ github.run_number }}
           name: "${appName} Offline APK v1.0.\${{ github.run_number }}"
           body: |
-            نسخه کاملاً آفلاین **${appName}** (بدون مجوز اینترنت!) با موتور تشخیص گفتار **TinyASR تلگرام (${modelFileBase}.tzf)**${
+            نسخه آفلاین **${appName}** (پردازش صوت و پاسخ فارسی کاملاً آفلاین روی گوشی) با موتور تشخیص گفتار **TinyASR تلگرام (${modelFileBase}.tzf)**${
               usePiperTts
                 ? ` و پاسخ صوتی فارسی آفلاین **Piper (${rawConfig.ttsVoice})**`
                 : " و TTS داخلی گوشی"
-            }.
+            }.${
+              enableAutoUpdate
+                ? `\n            قابلیت آپدیت خودکار از مخزن \`${githubRepo}\` فعال است.`
+                : ""
+            }
             فایل APK را مستقیماً روی گوشی اندروید دانلود و نصب کنید.
           files: ${apkUploadGlob}
 `;
@@ -402,8 +419,8 @@ android {
         applicationId = "${pkg}"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("appVersionName") as String?) ?: "1.0.0"
 
         ndk {
             abiFilters += listOf(${abiGradleList})
@@ -465,6 +482,7 @@ ${
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     androidResources {
         // بدون فشرده‌سازی مدل آفلاین TinyASR تلگرام و Silero VAD برای لود آنی روی گوشی
@@ -525,13 +543,21 @@ dependencies {
       name: "AndroidManifest.xml",
       language: "xml",
       category: "config",
-      description: "مجوزهای ۱۰۰٪ آفلاین (بدون مجوز اینترنت!) + Bixby Overlay + همه اپ‌ها",
+      description: enableAutoUpdate
+        ? `مجوزهای آفلاین دستیار + دسترسی فقط برای آپدیت از ${githubRepo}`
+        : "مجوزهای ۱۰۰٪ آفلاین (بدون مجوز اینترنت!) + Bixby Overlay + همه اپ‌ها",
       content: `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- عمداً مجوز INTERNET اضافه نشده است تا اپلیکیشن کاملاً آفلاین و امن بماند -->
+    ${
+      enableAutoUpdate
+        ? `<!-- پردازش ویس، پاسخ فارسی و کنترل اپ‌ها کاملاً آفلاین است؛ این مجوز صرفاً برای بررسی و دانلود آپدیت از GitHub (${githubRepo}) استفاده می‌شود -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />`
+        : `<!-- عمداً مجوز INTERNET اضافه نشده است تا اپلیکیشن کاملاً آفلاین و امن بماند -->`
+    }
 
-    <!-- میکروفون و سرویس پس‌زمینه همیشه‌فعال -->
+    <!-- میکروفون و سرویس پس‌زمینه همیشه‌فعال (حالت قفل و باز) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -539,15 +565,18 @@ dependencies {
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- تماس و خواندن مخاطبین -->
+    <!-- تماس، وضعیت تماس و خواندن مخاطبین -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
 
-    <!-- هندزفری بلوتوثی و کنترل صدا -->
+    <!-- هندزفری بلوتوثی و کنترل صدا (سازگار با اندروید ۱۰ تا ۱۵) -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
@@ -666,11 +695,218 @@ ${
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
-        </receiver>
+        </receiver>${
+          enableAutoUpdate
+            ? `
+
+        <!-- اشتراک‌گذاری امن فایل APK دانلودشده برای نصب آپدیت از گیت‌هاب -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="\${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>`
+            : ""
+        }
     </application>
 </manifest>
 `,
     },
+    ...(enableAutoUpdate
+      ? [
+          {
+            path: `${prefix}app/src/main/res/xml/file_paths.xml`,
+            name: "file_paths.xml",
+            language: "xml" as const,
+            category: "config" as const,
+            description: "مسیر امن FileProvider برای نصب خودکار APK آپدیت‌شده",
+            content: `<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-files-path name="updates" path="Download/" />
+    <cache-path name="cache_updates" path="updates/" />
+</paths>
+`,
+          },
+          {
+            path: `${prefix}app/src/main/java/${pkgPath}/update/GitHubAutoUpdater.kt`,
+            name: "GitHubAutoUpdater.kt",
+            language: "kotlin" as const,
+            category: "service" as const,
+            description: `بررسی و نصب خودکار نسخه جدید از Releases مخزن ${githubRepo}`,
+            content: `package ${pkg}.update
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import ${pkg}.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class ReleaseInfo(
+    val tagName: String,
+    val remoteVersionCode: Int,
+    val apkUrl: String,
+    val notes: String,
+)
+
+/**
+ * آپدیتر خودکار از GitHub Releases (${githubRepo}).
+ * هیچ صوت یا داده کاربری به اینترنت ارسال نمی‌شود؛ فقط در صورت اتصال به اینترنت،
+ * آخرین Release گیت‌هاب را بررسی می‌کند و در صورت وجود نسخه جدیدتر، APK را دانلود و آماده نصب می‌کند.
+ */
+class GitHubAutoUpdater(private val context: Context) {
+
+    private val repo = "${githubRepo}"
+    private val prefs = context.getSharedPreferences("seed_update_prefs", Context.MODE_PRIVATE)
+
+    var autoCheckEnabled: Boolean
+        get() = prefs.getBoolean("auto_check_enabled", true)
+        set(value) = prefs.edit().putBoolean("auto_check_enabled", value).apply()
+
+    fun shouldRunDailyAutoCheck(): Boolean {
+        if (!autoCheckEnabled) return false
+        val last = prefs.getLong("last_check_ms", 0L)
+        return (System.currentTimeMillis() - last) >= 24L * 60L * 60L * 1000L
+    }
+
+    suspend fun checkForUpdate(): Result<ReleaseInfo?> = withContext(Dispatchers.IO) {
+        runCatching {
+            prefs.edit().putLong("last_check_ms", System.currentTimeMillis()).apply()
+            val url = URL("https://api.github.com/repos/\$repo/releases/latest")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "${appNameKt}-Android-Updater")
+            }
+            val code = conn.responseCode
+            if (code == 404) return@runCatching null
+            if (code !in 200..299) error("خطای گیت‌هاب: HTTP \$code")
+
+            val json = JSONObject(conn.inputStream.bufferedReader().readText())
+            conn.disconnect()
+
+            val tagName = json.optString("tag_name", "").trim()
+            val notes = json.optString("body", "").trim()
+            val assets = json.optJSONArray("assets") ?: return@runCatching null
+
+            var apkUrl = ""
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name", "")
+                if (name.endsWith(".apk", ignoreCase = true)) {
+                    apkUrl = asset.optString("browser_download_url", "")
+                    break
+                }
+            }
+            if (apkUrl.isEmpty()) return@runCatching null
+
+            val remoteCode = parseBuildNumber(tagName)
+            if (remoteCode > BuildConfig.VERSION_CODE) {
+                ReleaseInfo(
+                    tagName = tagName,
+                    remoteVersionCode = remoteCode,
+                    apkUrl = apkUrl,
+                    notes = notes,
+                )
+            } else {
+                null
+            }
+        }
+    }
+
+    suspend fun downloadApk(
+        release: ReleaseInfo,
+        onProgress: (Int) -> Unit,
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
+            val outFile = File(dir, "seed-update-\${release.remoteVersionCode}.apk")
+            if (outFile.exists()) outFile.delete()
+
+            val conn = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "${appNameKt}-Android-Updater")
+            }
+            if (conn.responseCode !in 200..299) error("خطا در دانلود APK: HTTP \${conn.responseCode}")
+
+            val totalBytes = conn.contentLengthLong.coerceAtLeast(1L)
+            var readBytes = 0L
+            conn.inputStream.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        output.write(buf, 0, n)
+                        readBytes += n
+                        onProgress(((readBytes * 100L) / totalBytes).toInt().coerceIn(0, 100))
+                    }
+                }
+            }
+            conn.disconnect()
+            outFile
+        }
+    }
+
+    fun canInstallPackages(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    fun openInstallUnknownAppsSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:\${context.packageName}")
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+    }
+
+    fun promptInstall(apkFile: File) {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "\${context.packageName}.fileprovider",
+            apkFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(installIntent)
+    }
+
+    private fun parseBuildNumber(tag: String): Int {
+        val match = Regex("(\\d+)\\s*$").find(tag)
+        return match?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    }
+}
+`,
+          },
+        ]
+      : []),
     {
       path: `${prefix}app/src/main/res/xml/voice_interaction_service.xml`,
       name: "voice_interaction_service.xml",
@@ -1982,6 +2218,7 @@ class SeedOverlayActivity : ComponentActivity() {
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
         }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val statusText = intent?.getStringExtra("status_text") ?: "${wakeReplyKt}"
         val isVerified = intent?.getBooleanExtra("verified", true) ?: true
@@ -2130,7 +2367,20 @@ class SeedForegroundService : Service() {
             registerReceiver(scoReceiver, filter)
         }
         setupHeadsetButtonSession()
-        startForeground(1001, buildNotification("${appNameKt} آفلاین در حال بارگذاری مدل TinyASR..."))
+        val initialNotif = buildNotification("${appNameKt} آفلاین در حال بارگذاری مدل TinyASR...")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                startForeground(
+                    1001,
+                    initialNotif,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                )
+            }.onFailure {
+                startForeground(1001, initialNotif)
+            }
+        } else {
+            startForeground(1001, initialNotif)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -2273,7 +2523,40 @@ class SeedForegroundService : Service() {
             putExtra("status_text", message)
             putExtra("verified", verified)
         }
-        startActivity(overlayIntent)
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val isLockedOrScreenOff = !pm.isInteractive
+
+        if (isLockedOrScreenOff) {
+            // روش رسمی اندروید ۱۰ تا ۱۵ برای بیدار کردن مطمئن صفحه قفل با Full-Screen Intent
+            val pi = android.app.PendingIntent.getActivity(
+                this,
+                2002,
+                overlayIntent,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+            val mgr = getSystemService(NotificationManager::class.java)
+            mgr.createNotificationChannel(
+                NotificationChannel(
+                    "seed_wake_channel",
+                    "${appNameKt} Lock Screen Wake",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply { lockscreenVisibility = Notification.VISIBILITY_PUBLIC }
+            )
+            val wakeNotif = NotificationCompat.Builder(this, "seed_wake_channel")
+                .setContentTitle("${appNameKt}")
+                .setContentText(message)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setFullScreenIntent(pi, true)
+                .setAutoCancel(true)
+                .setTimeoutAfter(5_000L)
+                .build()
+            mgr.notify(2002, wakeNotif)
+        }
+
+        runCatching { startActivity(overlayIntent) }
     }
 
     private fun enableBluetoothHeadsetMic() {
@@ -2342,14 +2625,18 @@ class SeedForegroundService : Service() {
       name: "MainActivity.kt",
       language: "kotlin",
       category: "ui",
-      description: "داشبورد تنظیمات واقعی روی گوشی (مجوزها، ثبت صدا، Bixby، دسترسی‌پذیری و باتری)",
+      description: "ویزارد هوشمند درخواست تمام مجوزهای لازم (قفل و باز، صدا، میکروفون، مخاطبین، هندزفری و کنترل اپ‌ها)",
       content: `package ${pkg}
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -2371,20 +2658,88 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import ${pkg}.auth.SpeakerVerifier
 import ${pkg}.service.SeedForegroundService${
+        enableAutoUpdate
+          ? `\nimport ${pkg}.update.GitHubAutoUpdater\nimport ${pkg}.update.ReleaseInfo`
+          : ""
+      }${
         rawConfig.includeVoiceEnrollment
           ? `\nimport ${pkg}.ui.VoiceEnrollmentActivity`
           : ""
       }
+import kotlinx.coroutines.launch
+
+private data class PermissionStatus(
+    val runtimeOk: Boolean = false,
+    val overlayOk: Boolean = false,
+    val fullScreenOk: Boolean = true,
+    val batteryOk: Boolean = false,
+    val accessibilityOk: Boolean = true,
+    val assistantOk: Boolean = false,
+    val voiceEnrolled: Boolean = true,
+) {
+    val totalSteps: Int
+        get() = listOf(
+            true, // runtime
+            true, // overlay
+            true, // fullScreen
+            true, // battery
+            ${rawConfig.includeAccessibilityControl ? "true" : "false"},
+            true, // default assistant
+            ${rawConfig.includeVoiceEnrollment ? "true" : "false"},
+        ).count { it }
+
+    val completedSteps: Int
+        get() = listOf(
+            runtimeOk,
+            overlayOk,
+            fullScreenOk,
+            batteryOk,
+            ${rawConfig.includeAccessibilityControl ? "accessibilityOk" : "true"},
+            assistantOk,
+            ${rawConfig.includeVoiceEnrollment ? "voiceEnrolled" : "true"},
+        ).countIndexedActive()
+
+    private fun List<Boolean>.countIndexedActive(): Int {
+        val requiredFlags = listOf(
+            true,
+            true,
+            true,
+            true,
+            ${rawConfig.includeAccessibilityControl ? "true" : "false"},
+            true,
+            ${rawConfig.includeVoiceEnrollment ? "true" : "false"},
+        )
+        var count = 0
+        for (i in indices) if (requiredFlags[i] && this[i]) count++
+        return count
+    }
+
+    val allReady: Boolean get() = completedSteps == totalSteps
+}
 
 class MainActivity : ComponentActivity() {
 
     private var serviceRunning by mutableStateOf(false)
+    private var status by mutableStateOf(PermissionStatus())${
+      enableAutoUpdate
+        ? `
+    private lateinit var updater: GitHubAutoUpdater
+    private var updateAutoEnabled by mutableStateOf(true)
+    private var updateStatus by mutableStateOf("نسخه فعلی: v\${BuildConfig.VERSION_NAME}")
+    private var availableRelease by mutableStateOf<ReleaseInfo?>(null)
+    private var updateProgress by mutableStateOf<Int?>(null)
+    private var checkingUpdate by mutableStateOf(false)`
+        : ""
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
+        refreshStatuses()
         if (granted[Manifest.permission.RECORD_AUDIO] == true) {
             startSeedService()
         }
@@ -2392,14 +2747,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val verifier = SpeakerVerifier(this)
+        refreshStatuses()${
+          enableAutoUpdate
+            ? `
+        updater = GitHubAutoUpdater(this)
+        updateAutoEnabled = updater.autoCheckEnabled
+        if (updater.shouldRunDailyAutoCheck()) {
+            triggerUpdateCheck(silent = true)
+        }`
+            : ""
+        }
+
+        // درخواست خودکار تمام مجوزهای اصلی در اولین ورود به اپلیکیشن
+        val prefs = getSharedPreferences("seed_setup_prefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("initial_runtime_asked", false) && !status.runtimeOk) {
+            prefs.edit().putBoolean("initial_runtime_asked", true).apply()
+            requestAllRuntimePermissions()
+        }
 
         setContent {
-            var ownerEnrolled by remember { mutableStateOf(verifier.hasEnrolledOwner()) }
-
-            LaunchedEffect(serviceRunning) {
-                ownerEnrolled = verifier.hasEnrolledOwner()
-            }
+            val s = status
+            val progress = if (s.totalSteps > 0) s.completedSteps.toFloat() / s.totalSteps else 0f
 
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0C0E10)) {
@@ -2407,27 +2775,64 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .padding(horizontal = 20.dp, vertical = 26.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
                             text = "${appNameKt}",
-                            fontSize = 32.sp,
+                            fontSize = 30.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFF3F5F7)
                         )
                         Text(
                             text = "آفلاین کامل · TinyASR (${modelFileBase}.tzf) + ${usePiperTts ? `صدای فارسی Piper (${rawConfig.ttsVoice})` : "TTS داخلی گوشی"}",
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             color = Color(0xFF98A2B3)
                         )
 
-                        Spacer(Modifier.height(6.dp))
+                        // نوار پیشرفت آماده‌سازی کامل
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF14171B), RoundedCornerShape(14.dp))
+                                .border(1.dp, Color(0xFF23282E), RoundedCornerShape(14.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (s.allReady) "تمام دسترسی‌ها کامل است" else "تکمیل دسترسی‌های لازم",
+                                    color = Color(0xFFF3F5F7),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "\${s.completedSteps} از \${s.totalSteps}",
+                                    color = if (s.allReady) Color(0xFF10B981) else Color(0xFF98A2B3),
+                                    fontSize = 12.sp
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                color = Color(0xFF10B981),
+                                trackColor = Color(0xFF23282E),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                            )
+                        }
 
+                        // دکمه هوشمند گام بعدی یا شروع/توقف سرویس
                         Button(
                             onClick = {
-                                if (!serviceRunning) {
-                                    requestAllPermissions()
+                                if (!s.allReady) {
+                                    openNextMissingPermission(s)
+                                } else if (!serviceRunning) {
+                                    startSeedService()
                                 } else {
                                     stopService(Intent(this@MainActivity, SeedForegroundService::class.java))
                                     serviceRunning = false
@@ -2435,75 +2840,164 @@ class MainActivity : ComponentActivity() {
                             },
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (serviceRunning) Color(0xFFEF4444) else Color(0xFF10B981)
+                                containerColor = if (serviceRunning && s.allReady) Color(0xFFEF4444) else Color(0xFF10B981)
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(54.dp)
+                                .height(52.dp)
                         ) {
                             Text(
-                                text = if (serviceRunning) "توقف سرویس پس‌زمینه" else "فعال‌سازی سرویس و شروع گوش‌دادن",
+                                text = when {
+                                    !s.allReady -> "درخواست دسترسی بعدی (\${s.completedSteps}/\${s.totalSteps})"
+                                    serviceRunning -> "توقف سرویس دستیار"
+                                    else -> "شروع سرویس آفلاین دستیار"
+                                },
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFF0C0E10)
                             )
                         }
+
+                        SetupPermissionCard(
+                            title = "۱. میکروفون، صدا، مخاطبین، تماس و هندزفری",
+                            subtitle = "اجازه گوش‌دادن مداوم، پاسخ صوتی، شماره‌گیری و اتصال به بلوتوث",
+                            granted = s.runtimeOk,
+                            onClick = { requestAllRuntimePermissions() }
+                        )
+
+                        SetupPermissionCard(
+                            title = "۲. نمایش روی سایر برنامه‌ها (Overlay)",
+                            subtitle = "باز شدن نوار شناور دستیار مثل Bixby روی همه اپلیکیشن‌ها",
+                            granted = s.overlayOk,
+                            onClick = { openOverlaySettings() }
+                        )
+
+                        SetupPermissionCard(
+                            title = "۳. بیدار شدن روی صفحه قفل (Full-Screen Intent)",
+                            subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                "روشن شدن و اجرای فرمان هنگام قفل بودن صفحه گوشی (اندروید ۱۴+)"
+                            } else {
+                                "روی اندروید ۱۰ تا ۱۳ به‌صورت خودکار فعال است"
+                            },
+                            granted = s.fullScreenOk,
+                            onClick = { openFullScreenSettings() }
+                        )
+
+                        SetupPermissionCard(
+                            title = "۴. عدم محدودیت باتری (Unrestricted)",
+                            subtitle = "جلوگیری از بسته‌شدن دستیار پس از خاموش شدن صفحه",
+                            granted = s.batteryOk,
+                            onClick = { openBatterySettings() }
+                        )
+${
+  rawConfig.includeAccessibilityControl
+    ? `
+                        SetupPermissionCard(
+                            title = "۵. دسترسی‌پذیری برای کنترل تمام اپ‌ها (Accessibility)",
+                            subtitle = "کلیک، اسکرول، بازگشت، صفحه اصلی و کنترل داخلی هر اپلیکیشن",
+                            granted = s.accessibilityOk,
+                            onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                        )
+`
+    : ""
+}
+                        SetupPermissionCard(
+                            title = "${rawConfig.includeAccessibilityControl ? "۶" : "۵"}. انتخاب به‌عنوان دستیار پیش‌فرض (جایگزین Bixby)",
+                            subtitle = "فعال‌سازی با دکمه کناری گوشی، هندزفری یا عبارت «سلام سید»",
+                            granted = s.assistantOk,
+                            onClick = { openAssistantSettings() }
+                        )
 ${
   rawConfig.includeVoiceEnrollment
     ? `
-                        SetupCard(
-                            title = "۱. ثبت ۳ مرحله‌ای صدای صاحب گوشی",
-                            subtitle = if (ownerEnrolled) "اثر صدا ثبت شده است · برای بازبینی یا تغییر لمس کنید" else "برای جلوگیری از اجرای دستور توسط دیگران روی صفحه قفل",
+                        SetupPermissionCard(
+                            title = "${rawConfig.includeAccessibilityControl ? "۷" : "۶"}. ثبت ۳ مرحله‌ای صدای صاحب گوشی",
+                            subtitle = "احراز هویت آفلاین برای اجرای دستور فقط توسط صدای شما",
+                            granted = s.voiceEnrolled,
                             onClick = {
                                 startActivity(Intent(this@MainActivity, VoiceEnrollmentActivity::class.java))
                             }
                         )
 `
     : ""
-}
-                        SetupCard(
-                            title = "۲. انتخاب به‌عنوان دستیار پیش‌فرض (جایگزین Bixby)",
-                            subtitle = "بازکردن تنظیمات Digital assistant app برای اجرای شناور روی همه اپ‌ها",
-                            onClick = {
-                                startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
-                            }
-                        )
-${
-  rawConfig.includeAccessibilityControl
+}${
+  enableAutoUpdate
     ? `
-                        SetupCard(
-                            title = "۳. فعال‌سازی Accessibility (کنترل همه اپ‌ها)",
-                            subtitle = "برای کلیک، اسکرول، بازگشت و کنترل داخلی تلگرام، اسپاتیفای و سایر اپ‌ها",
-                            onClick = {
-                                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        Spacer(Modifier.height(4.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF14171B), RoundedCornerShape(14.dp))
+                                .border(1.dp, Color(0xFF23282E), RoundedCornerShape(14.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "آپدیت خودکار از GitHub (${githubRepo})",
+                                    color = Color(0xFFF3F5F7),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Switch(
+                                    checked = updateAutoEnabled,
+                                    onCheckedChange = {
+                                        updateAutoEnabled = it
+                                        updater.autoCheckEnabled = it
+                                    }
+                                )
                             }
-                        )
+                            Text(
+                                text = updateStatus,
+                                color = Color(0xFF98A2B3),
+                                fontSize = 11.5.sp
+                            )
+                            val pct = updateProgress
+                            if (pct != null) {
+                                LinearProgressIndicator(
+                                    progress = { pct / 100f },
+                                    color = Color(0xFF10B981),
+                                    trackColor = Color(0xFF23282E),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                )
+                            }
+                            val rel = availableRelease
+                            Button(
+                                enabled = !checkingUpdate && pct == null,
+                                onClick = {
+                                    if (rel != null) {
+                                        downloadAndInstallUpdate(rel)
+                                    } else {
+                                        triggerUpdateCheck(silent = false)
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (rel != null) Color(0xFF10B981) else Color(0xFF1A1E23)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = when {
+                                        pct != null -> "در حال دانلود... \${pct}%"
+                                        checkingUpdate -> "در حال بررسی..."
+                                        rel != null -> "دانلود و نصب \${rel.tagName}"
+                                        else -> "بررسی نسخه جدید از گیت‌هاب"
+                                    },
+                                    color = if (rel != null) Color(0xFF0C0E10) else Color(0xFFF3F5F7),
+                                    fontSize = 12.5.sp
+                                )
+                            }
+                        }
 `
     : ""
 }
-                        SetupCard(
-                            title = "۴. اجازه نمایش روی صفحه قفل و سایر اپ‌ها",
-                            subtitle = "نمایش نوار شناور پایین صفحه هنگام بیدارشدن با هندزفری یا صدا",
-                            onClick = {
-                                val intent = Intent(
-                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                    Uri.parse("package:\$packageName")
-                                )
-                                startActivity(intent)
-                            }
-                        )
-
-                        SetupCard(
-                            title = "۵. آزادسازی باتری در پس‌زمینه (Unrestricted)",
-                            subtitle = "تا اندروید سرویس گوش‌دادن آفلاین را پس از خاموش شدن صفحه نبندد",
-                            onClick = {
-                                val intent = Intent(
-                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                    Uri.parse("package:\$packageName")
-                                )
-                                startActivity(intent)
-                            }
-                        )
                     }
                 }
             }
@@ -2512,12 +3006,14 @@ ${
 
     override fun onResume() {
         super.onResume()
+        refreshStatuses()
     }
 
-    private fun requestAllPermissions() {
+    private fun requiredRuntimePermissions(): Array<String> {
         val perms = mutableListOf(
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.READ_CONTACTS,
+            Manifest.permission.READ_PHONE_STATE,
             Manifest.permission.CALL_PHONE,
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -2529,28 +3025,223 @@ ${
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        permissionLauncher.launch(perms.toTypedArray())
+        return perms.toTypedArray()
+    }
+
+    private fun requestAllRuntimePermissions() {
+        permissionLauncher.launch(requiredRuntimePermissions())
+    }
+
+    private fun openNextMissingPermission(s: PermissionStatus) {
+        when {
+            !s.runtimeOk -> requestAllRuntimePermissions()
+            !s.overlayOk -> openOverlaySettings()
+            !s.fullScreenOk -> openFullScreenSettings()
+            !s.batteryOk -> openBatterySettings()${
+              rawConfig.includeAccessibilityControl
+                ? `
+            !s.accessibilityOk -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))`
+                : ""
+            }
+            !s.assistantOk -> openAssistantSettings()${
+              rawConfig.includeVoiceEnrollment
+                ? `
+            !s.voiceEnrolled -> startActivity(Intent(this, VoiceEnrollmentActivity::class.java))`
+                : ""
+            }
+        }
+    }
+
+    private fun openOverlaySettings() {
+        runCatching {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:\$packageName")
+                )
+            )
+        }
+    }
+
+    private fun openFullScreenSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                        Uri.parse("package:\$packageName")
+                    )
+                )
+            }
+        } else {
+            openOverlaySettings()
+        }
+    }
+
+    private fun openBatterySettings() {
+        runCatching {
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:\$packageName")
+                )
+            )
+        }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
+    }
+
+    private fun openAssistantSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
+        }.onFailure {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+            }
+        }
+    }
+
+    private fun refreshStatuses() {
+        val runtimeOk = requiredRuntimePermissions().all {
+            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+        }
+        val overlayOk = Settings.canDrawOverlays(this)
+        val fullScreenOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.canUseFullScreenIntent()
+        } else {
+            true
+        }
+        val pm = getSystemService(PowerManager::class.java)
+        val batteryOk = pm.isIgnoringBatteryOptimizations(packageName)
+
+        val enabledAccessibility = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        val accessibilityOk = ${
+          rawConfig.includeAccessibilityControl
+            ? `enabledAccessibility.contains("\$packageName/")`
+            : "true"
+        }
+
+        // اندروید ۱۰ در برخی رام‌ها (مانند سامسونگ One UI 2) از voice_interaction_service استفاده می‌کند
+        val currentAssistant = Settings.Secure.getString(contentResolver, "assistant").orEmpty()
+        val currentVoiceService = Settings.Secure.getString(contentResolver, "voice_interaction_service").orEmpty()
+        val assistantOk = currentAssistant.contains(packageName) || currentVoiceService.contains(packageName)
+
+        val verifier = SpeakerVerifier(this)
+        val voiceEnrolled = ${
+          rawConfig.includeVoiceEnrollment
+            ? "verifier.hasEnrolledOwner()"
+            : "true"
+        }
+
+        status = PermissionStatus(
+            runtimeOk = runtimeOk,
+            overlayOk = overlayOk,
+            fullScreenOk = fullScreenOk,
+            batteryOk = batteryOk,
+            accessibilityOk = accessibilityOk,
+            assistantOk = assistantOk,
+            voiceEnrolled = voiceEnrolled,
+        )
     }
 
     private fun startSeedService() {
         startForegroundService(Intent(this, SeedForegroundService::class.java))
         serviceRunning = true
+    }${
+      enableAutoUpdate
+        ? `
+
+    private fun triggerUpdateCheck(silent: Boolean) {
+        if (checkingUpdate) return
+        checkingUpdate = true
+        if (!silent) updateStatus = "در حال بررسی Releases مخزن ${githubRepo}..."
+        lifecycleScope.launch {
+            val result = updater.checkForUpdate()
+            checkingUpdate = false
+            result.onSuccess { rel ->
+                availableRelease = rel
+                updateStatus = if (rel != null) {
+                    "نسخه جدید \${rel.tagName} آماده دانلود و نصب است!"
+                } else {
+                    "شما روی آخرین نسخه (v\${BuildConfig.VERSION_NAME}) هستید."
+                }
+            }.onFailure { err ->
+                if (!silent) {
+                    updateStatus = "بررسی انجام نشد (اینترنت یا Release در دسترس نیست): \${err.message ?: ""}"
+                }
+            }
+        }
+    }
+
+    private fun downloadAndInstallUpdate(rel: ReleaseInfo) {
+        if (!updater.canInstallPackages()) {
+            updateStatus = "لطفاً مجوز نصب آپدیت (Install unknown apps) را فعال کنید و دوباره بزنید."
+            updater.openInstallUnknownAppsSettings()
+            return
+        }
+        updateProgress = 0
+        lifecycleScope.launch {
+            val res = updater.downloadApk(rel) { pct -> updateProgress = pct }
+            updateProgress = null
+            res.onSuccess { apk ->
+                updateStatus = "دانلود کامل شد؛ در حال باز کردن نصب‌کننده..."
+                updater.promptInstall(apk)
+            }.onFailure { err ->
+                updateStatus = "خطا در دانلود آپدیت: \${err.message ?: ""}"
+            }
+        }
+    }`
+        : ""
     }
 }
 
 @Composable
-private fun SetupCard(title: String, subtitle: String, onClick: () -> Unit) {
+private fun SetupPermissionCard(
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    onClick: () -> Unit,
+) {
+    val borderColor = if (granted) Color(0xFF10B981) else Color(0xFF23282E)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color(0xFF14171B), RoundedCornerShape(14.dp))
-            .border(1.dp, Color(0xFF23282E), RoundedCornerShape(14.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFF3F5F7))
-        Text(text = subtitle, fontSize = 12.sp, color = Color(0xFF98A2B3), lineHeight = 18.sp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFFF3F5F7),
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (granted) "فعال ✓" else "تنظیم ←",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (granted) Color(0xFF10B981) else Color(0xFFF59E0B)
+            )
+        }
+        Text(
+            text = subtitle,
+            fontSize = 11.5.sp,
+            color = Color(0xFF98A2B3),
+            lineHeight = 17.sp
+        )
     }
 }
 `,
@@ -2891,18 +3582,22 @@ class VoiceEnrollmentActivity : ComponentActivity() {
     language: "markdown",
     category: "docs",
     description: "راهنمای بیلد اتومات در GitHub Actions و نصب APK آفلاین روی گوشی",
-    content: `# ${appName} — دستیار صوتی ۱۰۰٪ آفلاین اندروید (TinyASR تلگرام + GitHub Auto-Build)
+    content: `# ${appName} — دستیار صوتی آفلاین اندروید (TinyASR تلگرام + GitHub Auto-Build & Auto-Update)
 
-این پروژه **کاملاً بدون مجوز اینترنت** (\`INTERNET\` در مانیفست وجود ندارد) ساخته می‌شود و از **GitHub Actions** برای ساخت خودکار فایل نصبی \`.apk\` استفاده می‌کند.
+پردازش ویس، پاسخ صوتی فارسی، تشخیص صدای مالک و کنترل اپ‌ها **۱۰۰٪ آفلاین روی گوشی** انجام می‌شوند${
+      enableAutoUpdate
+        ? ` و تنها بررسی آپدیت از مخزن \`https://github.com/${githubRepo}\` انجام می‌گیرد`
+        : " و هیچ مجوز اینترنتی در مانیفست وجود ندارد"
+    }.
 
 ## ساخت خودکار APK از طریق GitHub (بدون نیاز به Android Studio)
-1. این پروژه را در یک مخزن جدید GitHub Push کنید:
+1. این پروژه را در مخزن GitHub خود Push کنید:
 \`\`\`bash
 git init
 git add .
 git commit -m "Initial ${appName} offline TinyASR app"
 git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
+git remote add origin https://github.com/${githubRepo}.git
 git push -u origin main
 \`\`\`
 2. وارد تب **Actions** در مخزن گیت‌هاب شوید.

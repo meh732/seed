@@ -72,7 +72,20 @@ class SeedForegroundService : Service() {
             registerReceiver(scoReceiver, filter)
         }
         setupHeadsetButtonSession()
-        startForeground(1001, buildNotification("Seed آفلاین در حال بارگذاری مدل TinyASR..."))
+        val initialNotif = buildNotification("Seed آفلاین در حال بارگذاری مدل TinyASR...")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                startForeground(
+                    1001,
+                    initialNotif,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                )
+            }.onFailure {
+                startForeground(1001, initialNotif)
+            }
+        } else {
+            startForeground(1001, initialNotif)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -205,7 +218,40 @@ class SeedForegroundService : Service() {
             putExtra("status_text", message)
             putExtra("verified", verified)
         }
-        startActivity(overlayIntent)
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val isLockedOrScreenOff = !pm.isInteractive
+
+        if (isLockedOrScreenOff) {
+            // روش رسمی اندروید ۱۰ تا ۱۵ برای بیدار کردن مطمئن صفحه قفل با Full-Screen Intent
+            val pi = android.app.PendingIntent.getActivity(
+                this,
+                2002,
+                overlayIntent,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+            val mgr = getSystemService(NotificationManager::class.java)
+            mgr.createNotificationChannel(
+                NotificationChannel(
+                    "seed_wake_channel",
+                    "Seed Lock Screen Wake",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply { lockscreenVisibility = Notification.VISIBILITY_PUBLIC }
+            )
+            val wakeNotif = NotificationCompat.Builder(this, "seed_wake_channel")
+                .setContentTitle("Seed")
+                .setContentText(message)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setFullScreenIntent(pi, true)
+                .setAutoCancel(true)
+                .setTimeoutAfter(5_000L)
+                .build()
+            mgr.notify(2002, wakeNotif)
+        }
+
+        runCatching { startActivity(overlayIntent) }
     }
 
     private fun enableBluetoothHeadsetMic() {
