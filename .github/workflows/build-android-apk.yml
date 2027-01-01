@@ -203,13 +203,19 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_HOME}/ndk/26.3.11579264}"
           gradle assembleRelease -PappVersionCode=${{ github.run_number }} -PappVersionName=1.0.${{ github.run_number }} --no-daemon --stacktrace
-          ls -lh app/build/outputs/apk/release/*.apk
+          APK_SRC=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          OUT_APK="app/build/outputs/apk/release/Seed-Offline-v1.0.${{ github.run_number }}.apk"
+          cp "$APK_SRC" "$OUT_APK"
+          ls -lh "$OUT_APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 26 "$OUT_APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$OUT_APK" | head -n 25
+          sha256sum "$OUT_APK"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Seed-Offline-TinyASR-release-APK
-          path: android/app/build/outputs/apk/release/*.apk
+          path: android/app/build/outputs/apk/release/Seed-Offline-v1.0.${{ github.run_number }}.apk
           retention-days: 30
 
       - name: Publish Installable APK to GitHub Releases
@@ -218,7 +224,7 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: "Seed Offline APK v1.0.${{ github.run_number }}"
           body: |
-            نسخه آفلاین **Seed** (پردازش صوت و پاسخ فارسی کاملاً آفلاین روی گوشی) با موتور تشخیص گفتار **TinyASR تلگرام (en-fa.tzf)** و پاسخ صوتی فارسی آفلاین **Piper (amir)**.
+            نسخه آفلاین و امضاشده **Seed** (پردازش صوت و پاسخ فارسی کاملاً آفلاین روی گوشی) با موتور تشخیص گفتار **TinyASR تلگرام (en-fa.tzf)** و پاسخ صوتی فارسی آفلاین **Piper (amir)**.
             قابلیت آپدیت خودکار از مخزن `meh732/seed` فعال است.
-            فایل APK را مستقیماً روی گوشی اندروید دانلود و نصب کنید.
-          files: android/app/build/outputs/apk/release/*.apk
+            فایل `.apk` پایین را مستقیماً از همین بخش Releases دانلود و نصب کنید (نیاز به اکسترکت ZIP ندارد).
+          files: android/app/build/outputs/apk/release/Seed-Offline-v1.0.${{ github.run_number }}.apk

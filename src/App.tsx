@@ -20,6 +20,15 @@ import type { AndroidBuildConfig } from "./types/assistant";
 type ActiveTab = "build" | "files" | "setup";
 
 const HEADSET_HERO = "/src/assets/images/headset_studio_1798823871140.jpg";
+const SEED_APP_ICON = "/src/assets/images/seed_app_icon_1798828586785.jpg";
+
+const ANDROID_ICON_BUNDLES: Array<{ url: string; dest: string }> = [
+  { url: "/android-icons/ic_launcher_foreground.png", dest: "app/src/main/res/drawable-nodpi/ic_launcher_foreground.png" },
+  ...["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"].flatMap((dpi) => [
+    { url: `/android-icons/mipmap-${dpi}-ic_launcher.png`, dest: `app/src/main/res/mipmap-${dpi}/ic_launcher.png` },
+    { url: `/android-icons/mipmap-${dpi}-ic_launcher_round.png`, dest: `app/src/main/res/mipmap-${dpi}/ic_launcher_round.png` },
+  ]),
+];
 
 const PHONE_SETUP_STEPS = [
   {
@@ -112,6 +121,14 @@ git push -u origin main`;
       for (const file of projectFiles) {
         zip.file(file.path, file.content);
       }
+      await Promise.all(
+        ANDROID_ICON_BUNDLES.map(async ({ url, dest }) => {
+          const res = await fetch(url);
+          if (res.ok) {
+            zip.file(dest, await res.arrayBuffer());
+          }
+        })
+      );
       const blob = await zip.generateAsync({ type: "blob" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -148,9 +165,12 @@ git push -u origin main`;
       <header className="sticky top-0 z-30 border-b border-[#23282E] bg-[#0C0E10]/95 backdrop-blur-sm">
         <div className="max-w-7xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 shrink-0">
-            <span className="w-7 h-7 rounded-lg bg-[#10B981]/15 border border-[#10B981]/35 flex items-center justify-center">
-              <Mic className="w-4 h-4 text-[#10B981]" />
-            </span>
+            <img
+              src={SEED_APP_ICON}
+              alt="آیکون Seed"
+              referrerPolicy="no-referrer"
+              className="w-8 h-8 rounded-lg object-cover border border-[#10B981]/35"
+            />
             <span className="font-semibold tracking-tight text-lg text-[#F3F5F7] whitespace-nowrap">
               {config.appName.trim() || "Seed"}
             </span>

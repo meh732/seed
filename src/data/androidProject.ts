@@ -301,13 +301,19 @@ ${
         run: |
           export ANDROID_NDK_HOME="\${ANDROID_NDK_HOME:-\${ANDROID_HOME}/ndk/26.3.11579264}"
           gradle ${gradleTask} -PappVersionCode=\${{ github.run_number }} -PappVersionName=1.0.\${{ github.run_number }} --no-daemon --stacktrace
-          ls -lh ${apkGlob}
+          APK_SRC=\$(ls ${apkGlob} | head -n 1)
+          OUT_APK="app/build/outputs/apk/${rawConfig.buildType}/${appName.replace(/[^A-Za-z0-9]/g, "") || "Seed"}-Offline-v1.0.\${{ github.run_number }}.apk"
+          cp "\$APK_SRC" "\$OUT_APK"
+          ls -lh "\$OUT_APK"
+          "\$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 26 "\$OUT_APK"
+          "\$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "\$OUT_APK" | head -n 25
+          sha256sum "\$OUT_APK"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${appName}-Offline-TinyASR-${rawConfig.buildType}-APK
-          path: ${apkUploadGlob}
+          path: ${prefix}app/build/outputs/apk/${rawConfig.buildType}/${appName.replace(/[^A-Za-z0-9]/g, "") || "Seed"}-Offline-v1.0.\${{ github.run_number }}.apk
           retention-days: 30
 
       - name: Publish Installable APK to GitHub Releases
@@ -316,7 +322,7 @@ ${
           tag_name: v1.0.\${{ github.run_number }}
           name: "${appName} Offline APK v1.0.\${{ github.run_number }}"
           body: |
-            نسخه آفلاین **${appName}** (پردازش صوت و پاسخ فارسی کاملاً آفلاین روی گوشی) با موتور تشخیص گفتار **TinyASR تلگرام (${modelFileBase}.tzf)**${
+            نسخه آفلاین و امضاشده **${appName}** (پردازش صوت و پاسخ فارسی کاملاً آفلاین روی گوشی) با موتور تشخیص گفتار **TinyASR تلگرام (${modelFileBase}.tzf)**${
               usePiperTts
                 ? ` و پاسخ صوتی فارسی آفلاین **Piper (${rawConfig.ttsVoice})**`
                 : " و TTS داخلی گوشی"
@@ -325,8 +331,8 @@ ${
                 ? `\n            قابلیت آپدیت خودکار از مخزن \`${githubRepo}\` فعال است.`
                 : ""
             }
-            فایل APK را مستقیماً روی گوشی اندروید دانلود و نصب کنید.
-          files: ${apkUploadGlob}
+            فایل \`.apk\` پایین را مستقیماً از همین بخش Releases دانلود و نصب کنید (نیاز به اکسترکت ZIP ندارد).
+          files: ${prefix}app/build/outputs/apk/${rawConfig.buildType}/${appName.replace(/[^A-Za-z0-9]/g, "") || "Seed"}-Offline-v1.0.\${{ github.run_number }}.apk
 `;
 
   const files: AndroidFile[] = [
@@ -558,8 +564,8 @@ ${
         buildConfig = true
     }
     androidResources {
-        // بدون فشرده‌سازی مدل آفلاین TinyASR تلگرام و Silero VAD برای لود آنی روی گوشی
-        noCompress += listOf("tzf", "gz", "onnx", "bin")
+        // مدل‌ها در اولین اجرا به حافظه داخلی کپی می‌شوند؛ فشرده‌سازی ZIP حجم APK را حدود ۴۵ مگابایت کمتر و دانلود را مطمئن‌تر می‌کند
+        noCompress += listOf("gz")
     }
     packaging {
         jniLibs {
@@ -609,6 +615,44 @@ dependencies {
         <item name="android:windowBackground">@android:color/transparent</item>
     </style>
 </resources>
+`,
+    },
+    {
+      path: `${prefix}app/src/main/res/values/colors.xml`,
+      name: "colors.xml",
+      language: "xml",
+      category: "config",
+      description: "رنگ پس‌زمینه آیکون تطبیقی (Adaptive Icon) اپلیکیشن Seed",
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#0C0E10</color>
+</resources>
+`,
+    },
+    {
+      path: `${prefix}app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml`,
+      name: "ic_launcher.xml",
+      language: "xml",
+      category: "config",
+      description: "آیکون اختصاصی تطبیقی اندروید ۸ تا ۱۵ (Adaptive Launcher Icon)",
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+`,
+    },
+    {
+      path: `${prefix}app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml`,
+      name: "ic_launcher_round.xml",
+      language: "xml",
+      category: "config",
+      description: "آیکون دایره‌ای تطبیقی Seed روی لانچر و صفحه نصب",
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
 `,
     },
     {
@@ -674,6 +718,8 @@ dependencies {
 
     <application
         android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="${appNameXml}"
         android:supportsRtl="true"
         android:theme="@style/Theme.Seed">

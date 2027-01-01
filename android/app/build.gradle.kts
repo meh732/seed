@@ -80,8 +80,8 @@ android {
         buildConfig = true
     }
     androidResources {
-        // بدون فشرده‌سازی مدل آفلاین TinyASR تلگرام و Silero VAD برای لود آنی روی گوشی
-        noCompress += listOf("tzf", "gz", "onnx", "bin")
+        // مدل‌ها در اولین اجرا به حافظه داخلی کپی می‌شوند؛ فشرده‌سازی ZIP حجم APK را حدود ۴۵ مگابایت کمتر و دانلود را مطمئن‌تر می‌کند
+        noCompress += listOf("gz")
     }
     packaging {
         jniLibs {
